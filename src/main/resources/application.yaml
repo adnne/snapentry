@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: snapentry
+  datasource:
+    url: jdbc:postgresql://localhost:5432/snapentry_db
+    username: postgres
+    password: password
+  jpa:
+    hibernate:
+      ddl-auto: update
+  servlet :
+    multipart:
+      enabled : true
+      max-file-size: 10MB
+      max-request-size: 10MB
+
