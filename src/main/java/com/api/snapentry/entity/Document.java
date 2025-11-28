@@ -1,10 +1,6 @@
 package com.api.snapentry.entity;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Table;
-import jakarta.persistence.Id;
+import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -37,4 +33,6 @@ public class Document {
     @CreationTimestamp
     private LocalDateTime createdAt;
 
+    @Column(columnDefinition = "TEXT")
+    private String extractedText;
 }
