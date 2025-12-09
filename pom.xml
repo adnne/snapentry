@@ -62,14 +62,14 @@
 			<artifactId>spring-boot-starter-test</artifactId>
 			<scope>test</scope>
 		</dependency>
-            <!-- Google Cloud Vision API -->
+            <!-- Google Cloud Document AI -->
             <dependency>
                 <groupId>com.google.cloud</groupId>
-                <artifactId>google-cloud-vision</artifactId>
-                <version>3.20.0</version>
+                <artifactId>google-cloud-document-ai</artifactId>
+                <version>2.38.0</version>
             </dependency>
 
-            <!-- PDF processing -->
+            <!-- For PDF handling -->
             <dependency>
                 <groupId>org.apache.pdfbox</groupId>
                 <artifactId>pdfbox</artifactId>

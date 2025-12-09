@@ -1,11 +1,17 @@
 package com.api.snapentry.service;
 
+import com.api.snapentry.config.DocumentAIConfig;
 import com.api.snapentry.entity.Document;
 import com.api.snapentry.repository.DocumentRepository;
-import com.google.cloud.vision.v1.*;
+import com.google.cloud.documentai.v1.DocumentProcessorServiceClient;
+
+import com.google.cloud.documentai.v1.ProcessRequest;
+import com.google.cloud.documentai.v1.ProcessResponse;
+import com.google.cloud.documentai.v1.RawDocument;
 import com.google.protobuf.ByteString;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.springframework.stereotype.Service;
@@ -16,7 +22,6 @@ import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -24,6 +29,7 @@ import java.util.List;
 public class DocumentService {
 
     private final DocumentRepository documentRepository;
+    private final DocumentAIConfig documentAIConfig;
     private final String uploadDir = "C:/snapentry-uploads/";
 
     public Document upload(MultipartFile file) throws IOException {
@@ -58,69 +64,87 @@ public class DocumentService {
     }
 
     private String extractTextFromImage(File imageFile) throws IOException {
-        try (ImageAnnotatorClient vision = ImageAnnotatorClient.create()) {
-            // Read image file
-            byte[] data = Files.readAllBytes(imageFile.toPath());
-            ByteString imgBytes = ByteString.copyFrom(data);
 
-            // Build image
-            Image img = Image.newBuilder().setContent(imgBytes).build();
-            Feature feat = Feature.newBuilder().setType(Feature.Type.DOCUMENT_TEXT_DETECTION).build();
-            AnnotateImageRequest request = AnnotateImageRequest.newBuilder()
-                    .addFeatures(feat)
-                    .setImage(img)
+        try (DocumentProcessorServiceClient client = DocumentProcessorServiceClient.create()) {
+
+            // Read the file into memory
+            byte[] imageFileData = Files.readAllBytes(imageFile.toPath());
+            ByteString content = ByteString.copyFrom(imageFileData);
+
+            // Configure the request
+            String name = String.format("projects/%s/locations/%s/processors/%s",
+                    documentAIConfig.getProjectId(),
+                    documentAIConfig.getLocation(),
+                    documentAIConfig.getProcessorId());
+
+            // Determine MIME type
+            String mimeType = determineMimeType(imageFile.getName());
+
+            RawDocument document = RawDocument.newBuilder()
+                    .setContent(content)
+                    .setMimeType(mimeType)
                     .build();
 
-            // Perform OCR
-            BatchAnnotateImagesResponse response = vision.batchAnnotateImages(List.of(request));
-            List<AnnotateImageResponse> responses = response.getResponsesList();
+            ProcessRequest request = ProcessRequest.newBuilder()
+                    .setName(name)
+                    .setRawDocument(document)
+                    .build();
 
-            StringBuilder extractedText = new StringBuilder();
-            for (AnnotateImageResponse res : responses) {
-                if (res.hasError()) {
-                    log.error("Error during OCR: " + res.getError().getMessage());
-                    return "";
-                }
+            // Process the document
+            ProcessResponse response = client.processDocument(request);
+            com.google.cloud.documentai.v1.Document docResponse = response.getDocument();
 
-                // Extract full text
-                TextAnnotation annotation = res.getFullTextAnnotation();
-                extractedText.append(annotation.getText());
-            }
+            String extractedText = docResponse.getText();
+            log.info("Extracted text length: {}", extractedText.length());
 
-            return extractedText.toString();
+            return extractedText;
+
         } catch (Exception e) {
-            log.error("Error extracting text from image: " + e.getMessage(), e);
+            log.error("Error extracting text from image: {}", e.getMessage(), e);
             throw new IOException("Failed to extract text from image", e);
         }
     }
 
-    // TODO validate tha maximum number of pages
     private String extractTextFromPdf(File pdfFile) throws IOException {
         StringBuilder extractedText = new StringBuilder();
 
         try (PDDocument document = PDDocument.load(pdfFile)) {
             PDFRenderer pdfRenderer = new PDFRenderer(document);
 
-            // Convert each page to image and perform OCR
-            for (int pageNum = 0; pageNum < document.getNumberOfPages(); pageNum++) {
-                BufferedImage image = pdfRenderer.renderImageWithDPI(pageNum, 300); // 300 DPI for better quality
+            // Process each page
+            for (int page = 0; page < document.getNumberOfPages(); page++) {
+                BufferedImage bufferedImage = pdfRenderer.renderImageWithDPI(page, 300);
 
-                // Save temp image
-                File tempImageFile = File.createTempFile("page_" + pageNum, ".png");
-                ImageIO.write(image, "png", tempImageFile);
+                // Save temporarily as image
+                File tempImage = File.createTempFile("pdf_page_" + page, ".png");
+                ImageIO.write(bufferedImage, "PNG", tempImage);
 
-                // Extract text from image
-                String pageText = extractTextFromImage(tempImageFile);
+                // Extract text from the image
+                String pageText = extractTextFromImage(tempImage);
                 extractedText.append(pageText).append("\n\n");
 
-                // Delete temp file
-                tempImageFile.delete();
+                // Clean up temp file
+                tempImage.delete();
             }
+
+            log.info("Extracted text from {} pages", document.getNumberOfPages());
+
         } catch (Exception e) {
-            log.error("Error extracting text from PDF: " + e.getMessage(), e);
+            log.error("Error extracting text from PDF: {}", e.getMessage(), e);
             throw new IOException("Failed to extract text from PDF", e);
         }
 
         return extractedText.toString();
+    }
+
+    private String determineMimeType(String fileName) {
+        String lowerCase = fileName.toLowerCase();
+        if (lowerCase.endsWith(".pdf")) return "application/pdf";
+        if (lowerCase.endsWith(".png")) return "image/png";
+        if (lowerCase.endsWith(".jpg") || lowerCase.endsWith(".jpeg")) return "image/jpeg";
+        if (lowerCase.endsWith(".tiff") || lowerCase.endsWith(".tif")) return "image/tiff";
+        if (lowerCase.endsWith(".gif")) return "image/gif";
+        if (lowerCase.endsWith(".bmp")) return "image/bmp";
+        return "application/octet-stream";
     }
 }

@@ -26,6 +26,7 @@ public class DocumentController {
     public ResponseEntity<String> upload(@RequestPart("file") MultipartFile file) throws IOException {
         Document doc = documentService.upload(file);
         log.info("file name {}",doc.getFileName());
+        log.info("extracted data {}",doc.getExtractedText());
         return ResponseEntity.ok("file uploaded")    ;
     }
 }
